@@ -36,7 +36,10 @@
           # Evaluate the board with native aarch64 nixpkgs so it uses the
           # binary cache (aarch64 builds run under QEMU) instead of
           # cross-compiling everything from source.
-          nodeNixpkgs.rockpro64 = import nixpkgs { system = "aarch64-linux"; };
+          nodeNixpkgs = {
+            rockpro64 = import nixpkgs { system = "aarch64-linux"; };
+            rpi4 = import nixpkgs { system = "aarch64-linux"; };
+          };
         };
 
         rockpro64 = {
@@ -50,6 +53,17 @@
             tags = [ "arm" ];
           };
         };
+
+        rpi4 = {
+          imports = [ ./hosts/rpi4 ];
+          deployment = {
+            # The "rpi4" entry in ~/.ssh/config (IP, user, ML-DSA key).
+            targetHost = "rpi4";
+            targetUser = "jeandudey";
+            buildOnTarget = false;
+            tags = [ "arm" ];
+          };
+        };
       };
 
       nixosConfigurations.rockpro64 = nixpkgs.lib.nixosSystem {
@@ -57,12 +71,20 @@
         modules = [ ./hosts/rockpro64 ];
       };
 
-      # Flashable eMMC image (raw disk image with U-Boot embedded, zstd-compressed).
-      # Build with: nix build .#rockpro64-image
+      nixosConfigurations.rpi4 = nixpkgs.lib.nixosSystem {
+        system = "aarch64-linux";
+        modules = [ ./hosts/rpi4 ];
+      };
+
+      # Flashable disk images (zstd-compressed), built with e.g.
+      # `nix build .#rockpro64-image`:
+      #   rockpro64-image: eMMC image with U-Boot embedded
+      #   rpi4-image:      microSD image with Pi firmware + U-Boot in the FAT partition
       # The image is an aarch64 build, so the machine building it needs an
       # aarch64 builder or qemu binfmt emulation (see README.md).
       packages = forAllSystems (system: {
         rockpro64-image = self.nixosConfigurations.rockpro64.config.system.build.sdImage;
+        rpi4-image = self.nixosConfigurations.rpi4.config.system.build.sdImage;
         colmena = colmena.packages.${system}.colmena;
       });
 
