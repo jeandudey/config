@@ -1,0 +1,91 @@
+# Board support for the Pine64 RockPro64 (Rockchip RK3399).
+# See ./README.md for a description of the hardware and the boot layout.
+{
+  config,
+  lib,
+  pkgs,
+  modulesPath,
+  ...
+}:
+
+let
+  uboot = pkgs.ubootRockPro64;
+in
+{
+  imports = [
+    # Builds a raw disk image (MBR: small FAT partition + ext4 root) that
+    # grows its root partition to fill the eMMC on first boot.
+    "${modulesPath}/installer/sd-card/sd-image.nix"
+  ];
+
+  nixpkgs.hostPlatform = "aarch64-linux";
+
+  # U-Boot embeds Rockchip's ARM Trusted Firmware (BL31), which nixpkgs marks
+  # "unfree redistributable". Allow only that package.
+  nixpkgs.config.allowUnfreePredicate =
+    pkg: builtins.elem (lib.getName pkg) [ "arm-trusted-firmware-rk3399" ];
+
+  # The mainline (NixOS default LTS) kernel supports the RK3399 well, so no
+  # vendor kernel is needed.
+  boot.kernelPackages = lib.mkDefault pkgs.linuxPackages;
+
+  # U-Boot reads /boot/extlinux/extlinux.conf from the bootable partition.
+  boot.loader.grub.enable = false;
+  boot.loader.generic-extlinux-compatible = {
+    enable = true;
+    # Keep a few generations to roll back to without filling /boot.
+    configurationLimit = 10;
+  };
+
+  hardware.deviceTree.name = "rockchip/rk3399-rockpro64.dtb";
+
+  # Headless board: the serial console on the Pi-2 header (UART2, 1.5 Mbaud)
+  # is the way to debug a boot that never reaches the network.
+  boot.kernelParams = [
+    "console=tty0"
+    "console=ttyS2,1500000n8"
+  ];
+
+  boot.initrd.availableKernelModules = [
+    "sdhci_of_arasan" # eMMC controller
+    "dw_mmc_rockchip" # microSD controller
+    "mmc_block"
+    "nvme" # NVMe in the PCIe slot
+    "pcie_rockchip_host"
+    "phy_rockchip_pcie"
+    "usb_storage"
+    "xhci_plat_hcd"
+  ];
+
+  # Firmware blobs (Wi-Fi/BT cards, etc.) that some PCIe/USB add-ons need.
+  hardware.enableRedistributableFirmware = true;
+
+  image.baseName = lib.mkForce "nixos-rockpro64-${config.system.nixos.label}";
+
+  sdImage = {
+    # U-Boot lives in the gap before the first partition:
+    #   idbloader.img at sector 64     (32 KiB)
+    #   u-boot.itb    at sector 16384  (8 MiB)
+    # The default gap is only 8 MiB, which would collide with u-boot.itb, so
+    # start the partitions at 16 MiB instead.
+    firmwarePartitionOffset = 16;
+
+    # The FAT "firmware" partition only matters on Raspberry Pis. Nothing
+    # needs to go in it here.
+    populateFirmwareCommands = "";
+
+    populateRootCommands = ''
+      mkdir -p ./files/boot
+      ${config.boot.loader.generic-extlinux-compatible.populateCmd} -c ${config.system.build.toplevel} -d ./files/boot
+    '';
+
+    postBuildCommands = ''
+      dd if=${uboot}/idbloader.img of=$img conv=fsync,notrunc bs=512 seek=64
+      dd if=${uboot}/u-boot.itb    of=$img conv=fsync,notrunc bs=512 seek=16384
+    '';
+  };
+
+  # Keep the U-Boot build reachable from the system so it can be rewritten to
+  # the eMMC later if needed (see README.md, "Updating U-Boot").
+  environment.etc."rockpro64/u-boot".source = uboot;
+}
