@@ -59,6 +59,9 @@ in
   # The account has no password (SSH keys only), so sudo can't ask for one.
   security.sudo.wheelNeedsPassword = false;
 
+  # Newest Nix release in nixpkgs rather than the (older) default `pkgs.nix`.
+  nix.package = pkgs.nixVersions.latest;
+
   nix.settings = {
     experimental-features = [
       "nix-command"
