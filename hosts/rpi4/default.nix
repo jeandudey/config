@@ -5,6 +5,7 @@
   imports = [
     ./hardware.nix
     ../../modules/base.nix
+    ../../modules/tailscale-exit-node.nix
   ];
 
   networking.hostName = "rpi4";
