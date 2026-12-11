@@ -11,21 +11,13 @@
   networking.hostName = "rockpro64";
 
   # labgrid lab host: the coordinator and an exporter for the boards wired to
-  # this one. Each group is one place's worth of resources.
+  # this one. Each group in exporter.resources is one place's worth of
+  # resources (e.g. a USBSerialPort matched on its udev properties, listed
+  # with `udevadm info /dev/ttyUSB0`). None yet: no hardware is wired up.
   services.labgrid = {
     coordinator.enable = true;
     exporter.enable = true;
-    exporter.resources = {
-      # Placeholder: the first FTDI USB-serial adapter plugged in. To pin a
-      # specific adapter, match on its serial number instead; list the
-      # properties with `udevadm info /dev/ttyUSB0`.
-      dut1 = {
-        USBSerialPort = {
-          match.ID_VENDOR_ID = "0403";
-          speed = 115200;
-        };
-      };
-    };
+    exporter.resources = { };
   };
 
   # Tailscale exit node: other tailnet devices can route all their internet
