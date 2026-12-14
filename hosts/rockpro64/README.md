@@ -54,66 +54,6 @@ The root partition grows to fill the eMMC on first boot.
   `picocom -b 1500000 /dev/ttyUSB0`. Many cheap adapters can't do 1.5 Mbaud;
   CP2102 and FT232 adapters work.
 
-## labgrid access
-
-labgrid has no authentication, so the Tailscale policy decides who can use it.
-Tag this machine `tag:labgrid` in the admin console and grant only labgrid's
-ports:
-
-| Port                | Service                                                    |
-| ------------------- | ---------------------------------------------------------- |
-| `tcp:20408`         | Coordinator                                                |
-| `tcp:20500-20599`   | Serial ports (`services.labgrid.exporter.portRange`)       |
-
-```jsonc
-{
-  "groups": {
-    "group:lab": ["someone@example.com"],
-  },
-  "tagOwners": {
-    "tag:labgrid": ["autogroup:owner", "autogroup:admin"],
-  },
-  "grants": [
-    // Admins reach everything.
-    { "src": ["autogroup:owner", "autogroup:admin"], "dst": ["*"], "ip": ["*"] },
-    // Everyone may use the exit nodes.
-    { "src": ["autogroup:member"], "dst": ["autogroup:internet"], "ip": ["*"] },
-    // Lab users reach labgrid and nothing else on the host.
-    { "src": ["group:lab"], "dst": ["tag:labgrid"], "ip": ["tcp:20408", "tcp:20500-20599"] },
-  ],
-  "tests": [
-    {
-      "src": "someone@example.com", // a lab user who is not an admin
-      "accept": ["tag:labgrid:20408", "tag:labgrid:20500"],
-      "deny": ["tag:labgrid:22"],
-    },
-  ],
-}
-```
-
-Grants only add access: the default allow-all rule has to be removed for this
-to restrict anything. Resources that labgrid drives over SSH (USB power
-switches, SD muxes, flashing tools) also need `tcp:22` and an account here.
-
-### Exported boards
-
-| Group               | Board                | Resources                                        |
-| ------------------- | -------------------- | ------------------------------------------------ |
-| `launchxl-cc1312r1` | TI LAUNCHXL-CC1312R1 | `console` (UART), `aux` (XDS110 data port), `debugger` (JTAG) |
-
-Places are stored by the coordinator, not in this repository. Create one once:
-
-```sh
-export LG_COORDINATOR=rockpro64:20408
-labgrid-client -p cc1312r1 create
-labgrid-client -p cc1312r1 add-match 'rockpro64/launchxl-cc1312r1/*'
-labgrid-client -p cc1312r1 acquire
-labgrid-client -p cc1312r1 console --name console
-```
-
-`debugger` is used over SSH, so the client needs an account here in the
-`plugdev` group.
-
 ## Updating U-Boot
 
 U-Boot isn't updated by `nixos-rebuild`. The current build is linked at
