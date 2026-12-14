@@ -85,6 +85,7 @@ in
   environment.systemPackages = with pkgs; [
     git
     btop
+    usbutils # lsusb
     vim
     zstd
   ];
