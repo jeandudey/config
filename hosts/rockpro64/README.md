@@ -54,6 +54,47 @@ The root partition grows to fill the eMMC on first boot.
   `picocom -b 1500000 /dev/ttyUSB0`. Many cheap adapters can't do 1.5 Mbaud;
   CP2102 and FT232 adapters work.
 
+## labgrid access
+
+labgrid has no authentication, so the Tailscale policy decides who can use it.
+Tag this machine `tag:labgrid` in the admin console and grant only labgrid's
+ports:
+
+| Port                | Service                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `tcp:20408`         | Coordinator                                                |
+| `tcp:20500-20599`   | Serial ports (`services.labgrid.exporter.portRange`)       |
+
+```jsonc
+{
+  "groups": {
+    "group:lab": ["someone@example.com"],
+  },
+  "tagOwners": {
+    "tag:labgrid": ["autogroup:owner", "autogroup:admin"],
+  },
+  "grants": [
+    // Admins reach everything.
+    { "src": ["autogroup:owner", "autogroup:admin"], "dst": ["*"], "ip": ["*"] },
+    // Everyone may use the exit nodes.
+    { "src": ["autogroup:member"], "dst": ["autogroup:internet"], "ip": ["*"] },
+    // Lab users reach labgrid and nothing else on the host.
+    { "src": ["group:lab"], "dst": ["tag:labgrid"], "ip": ["tcp:20408", "tcp:20500-20599"] },
+  ],
+  "tests": [
+    {
+      "src": "someone@example.com", // a lab user who is not an admin
+      "accept": ["tag:labgrid:20408", "tag:labgrid:20500"],
+      "deny": ["tag:labgrid:22"],
+    },
+  ],
+}
+```
+
+Grants only add access: the default allow-all rule has to be removed for this
+to restrict anything. Resources that labgrid drives over SSH (USB power
+switches, SD muxes, flashing tools) also need `tcp:22` and an account here.
+
 ## Updating U-Boot
 
 U-Boot isn't updated by `nixos-rebuild`. The current build is linked at

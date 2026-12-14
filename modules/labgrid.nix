@@ -5,8 +5,10 @@
 #
 # The coordinator and the exporter's ser2net ports listen on all interfaces,
 # but the firewall only lets them through on tailscale0 (a trusted interface,
-# see tailscale.nix), so only tailnet devices can reach them. From another
-# tailnet machine:
+# see tailscale.nix), so only tailnet devices can reach them. labgrid itself
+# has no authentication: restrict who can connect in the Tailscale policy, on
+# the coordinator port and exporter.portRange (see hosts/rockpro64/README.md).
+# From another tailnet machine:
 #
 #   export LG_COORDINATOR=<host>:20408
 #   labgrid-client resources
@@ -21,6 +23,19 @@ let
   cfg = config.services.labgrid;
   # Same labgrid as the coordinator module (services.labgrid.coordinator.package).
   labgrid = cfg.coordinator.package;
+  # labgrid starts each ser2net on a random ephemeral port, which can't be
+  # named in an access rule. Pick from exporter.portRange instead.
+  exporterPackage = labgrid.overridePythonAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      cat ${./labgrid-port-range.py} >> labgrid/util/helper.py
+      substituteInPlace labgrid/remote/exporter.py \
+        --replace-fail "from ..util import get_free_port, labgrid_version" \
+          "from ..util import labgrid_version
+      from ..util.helper import get_exporter_port as get_free_port"
+    '';
+    # Already tested in nixpkgs, and slow under emulation.
+    doCheck = false;
+  });
   yaml = pkgs.formats.yaml { };
 in
 {
@@ -43,6 +58,23 @@ in
         '';
       };
 
+      portRange = lib.mkOption {
+        type = lib.types.submodule {
+          options = {
+            from = lib.mkOption { type = lib.types.port; };
+            to = lib.mkOption { type = lib.types.port; };
+          };
+        };
+        default = {
+          from = 20500;
+          to = 20599;
+        };
+        description = ''
+          TCP ports (inclusive) for exported serial ports, one per serial port
+          in use. Keep it in sync with the Tailscale policy.
+        '';
+      };
+
       resources = lib.mkOption {
         type = yaml.type;
         default = { };
@@ -55,6 +87,13 @@ in
   };
 
   config = lib.mkIf cfg.exporter.enable {
+    assertions = [
+      {
+        assertion = cfg.exporter.portRange.from <= cfg.exporter.portRange.to;
+        message = "services.labgrid.exporter.portRange: `from` must not be greater than `to`.";
+      }
+    ];
+
     # labgrid-client on the board itself, handy for checking the setup.
     environment.systemPackages = [ labgrid ];
 
@@ -66,7 +105,7 @@ in
       path = [ pkgs.ser2net ];
       serviceConfig = {
         ExecStart = lib.escapeShellArgs [
-          "${labgrid}/bin/labgrid-exporter"
+          "${exporterPackage}/bin/labgrid-exporter"
           "--coordinator"
           cfg.exporter.coordinator
           "--hostname"
@@ -77,7 +116,10 @@ in
         # Access to USB serial adapters (/dev/ttyUSB*, /dev/ttyACM*).
         SupplementaryGroups = [ "dialout" ];
         StateDirectory = "labgrid-exporter";
-        Environment = "HOME=/var/lib/labgrid-exporter";
+        Environment = [
+          "HOME=/var/lib/labgrid-exporter"
+          "LG_EXPORTER_PORT_RANGE=${toString cfg.exporter.portRange.from}-${toString cfg.exporter.portRange.to}"
+        ];
         # The exporter exits when it loses the coordinator; keep retrying.
         Restart = "always";
         RestartSec = 5;
