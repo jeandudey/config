@@ -95,6 +95,25 @@ Grants only add access: the default allow-all rule has to be removed for this
 to restrict anything. Resources that labgrid drives over SSH (USB power
 switches, SD muxes, flashing tools) also need `tcp:22` and an account here.
 
+### Exported boards
+
+| Group               | Board                | Resources                                        |
+| ------------------- | -------------------- | ------------------------------------------------ |
+| `launchxl-cc1312r1` | TI LAUNCHXL-CC1312R1 | `console` (UART), `aux` (XDS110 data port), `debugger` (JTAG) |
+
+Places are stored by the coordinator, not in this repository. Create one once:
+
+```sh
+export LG_COORDINATOR=rockpro64:20408
+labgrid-client -p cc1312r1 create
+labgrid-client -p cc1312r1 add-match 'rockpro64/launchxl-cc1312r1/*'
+labgrid-client -p cc1312r1 acquire
+labgrid-client -p cc1312r1 console --name console
+```
+
+`debugger` is used over SSH, so the client needs an account here in the
+`plugdev` group.
+
 ## Updating U-Boot
 
 U-Boot isn't updated by `nixos-rebuild`. The current build is linked at

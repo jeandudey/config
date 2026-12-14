@@ -25,6 +25,8 @@ let
   labgrid = cfg.coordinator.package;
   # labgrid starts each ser2net on a random ephemeral port, which can't be
   # named in an access rule. Pick from exporter.portRange instead.
+  # USBDebugger only accepts a fixed list of USB IDs, which lacks TI's XDS110
+  # (the debug probe on LaunchPad boards).
   exporterPackage = labgrid.overridePythonAttrs (old: {
     postPatch = (old.postPatch or "") + ''
       cat ${./labgrid-port-range.py} >> labgrid/util/helper.py
@@ -32,11 +34,45 @@ let
         --replace-fail "from ..util import get_free_port, labgrid_version" \
           "from ..util import labgrid_version
       from ..util.helper import get_exporter_port as get_free_port"
+      substituteInPlace labgrid/resource/udev.py \
+        --replace-fail 'if match not in [("0403", "6010"),' \
+          'if match not in [("0451", "bef3"), ("0403", "6010"),'
     '';
     # Already tested in nixpkgs, and slow under emulation.
     doCheck = false;
   });
   yaml = pkgs.formats.yaml { };
+
+  # Resources of a TI LaunchPad with an on-board XDS110 debug probe, given the
+  # probe's serial number (ID_SERIAL_SHORT), the only thing that differs
+  # between boards.
+  xds110Launchpad =
+    serial:
+    let
+      match = {
+        ID_VENDOR_ID = "0451";
+        ID_MODEL_ID = "bef3";
+        ID_SERIAL_SHORT = serial;
+      };
+      serialPort = interface: {
+        cls = "USBSerialPort";
+        match = match // {
+          ID_USB_INTERFACE_NUM = interface;
+        };
+        speed = 115200;
+      };
+    in
+    {
+      # Application UART, wired to the target chip.
+      console = serialPort "00";
+      # The XDS110's auxiliary data port.
+      aux = serialPort "03";
+      # JTAG, for openocd (e.g. board/ti_cc13x2_launchpad.cfg).
+      debugger = {
+        cls = "USBDebugger";
+        inherit match;
+      };
+    };
 in
 {
   options.services.labgrid = {
@@ -94,8 +130,20 @@ in
       }
     ];
 
+    # Resource groups for common boards, for use in exporter.resources:
+    #   <group> = config.lib.labgrid.xds110Launchpad "<serial>";
+    lib.labgrid = { inherit xds110Launchpad; };
+
     # labgrid-client on the board itself, handy for checking the setup.
-    environment.systemPackages = [ labgrid ];
+    # Clients run openocd here over SSH to use an exported USBDebugger.
+    environment.systemPackages = [
+      labgrid
+      pkgs.openocd
+    ];
+
+    # openocd's rules give the plugdev group access to debug probes.
+    services.udev.packages = [ pkgs.openocd ];
+    users.groups.plugdev = { };
 
     systemd.services.labgrid-exporter = {
       description = "labgrid exporter";
