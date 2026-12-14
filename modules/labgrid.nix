@@ -161,8 +161,12 @@ in
           (yaml.generate "labgrid-exporter.yaml" cfg.exporter.resources)
         ];
         DynamicUser = true;
-        # Access to USB serial adapters (/dev/ttyUSB*, /dev/ttyACM*).
-        SupplementaryGroups = [ "dialout" ];
+        # Access to USB serial adapters (/dev/ttyUSB*, /dev/ttyACM*). openocd's
+        # udev rules move those that are part of a debug probe to plugdev.
+        SupplementaryGroups = [
+          "dialout"
+          "plugdev"
+        ];
         StateDirectory = "labgrid-exporter";
         Environment = [
           "HOME=/var/lib/labgrid-exporter"
