@@ -75,11 +75,47 @@ in
   # back from the running system, or by editing DEFAULT in extlinux.conf.
   boot.loader.timeout = 0;
 
-  # Serial console on GPIO 14 (TX, pin 8) / GPIO 15 (RX, pin 10), 115200 baud.
-  boot.kernelParams = [
-    "console=tty0"
-    "console=ttyS0,115200n8"
-  ];
+  # Console on HDMI only. GPIO 14/15 (the mini UART, ttyS0) are SMI data lines
+  # 6/7 on the CaribouLite, so Linux must not use them as a serial console.
+  # U-Boot still prints there; see ./README.md.
+  boot.kernelParams = [ "console=tty0" ];
+
+  # Linux sets the pin functions from its own device tree, so turn the mini
+  # UART off there and hog GPIO 14/15 as plain inputs (no pull): with the
+  # UART disabled the pins would otherwise stay in the UART function U-Boot
+  # left them in, with TX actively driven high against the FPGA. An SMI
+  # overlay that needs these pins has to replace this hog.
+  hardware.deviceTree = {
+    filter = "bcm2711-rpi-4-b.dtb";
+    overlays = [
+      {
+        name = "uart1-off-gpio14-15-input";
+        dtsText = ''
+          /dts-v1/;
+          /plugin/;
+
+          / {
+            compatible = "brcm,bcm2711";
+          };
+
+          &uart1 {
+            status = "disabled";
+          };
+
+          &gpio {
+            pinctrl-names = "default";
+            pinctrl-0 = <&gpio14_15_input>;
+
+            gpio14_15_input: gpio14-15-input {
+              brcm,pins = <14 15>;
+              brcm,function = <0>; /* BCM2835_FSEL_GPIO_IN */
+              brcm,pull = <0 0>; /* BCM2835_PUD_OFF */
+            };
+          };
+        '';
+      }
+    ];
+  };
 
   boot.initrd.availableKernelModules = [
     "sdhci_iproc" # microSD controller (EMMC2)

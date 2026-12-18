@@ -12,7 +12,7 @@ Headless machine running NixOS from a microSD card.
 | Network      | Gigabit Ethernet (`end0`), Wi-Fi 5 + Bluetooth 5.0 (CYW43455)       |
 | USB          | 2× USB 3.0 (VL805 on PCIe), 2× USB 2.0                              |
 | Power        | 5 V / 3 A USB-C (undervoltage causes random crashes and SD corruption) |
-| Serial       | Mini UART on GPIO 14/15: pin 6 GND, pin 8 TX, pin 10 RX; 3.3 V, 115200 baud |
+| Serial       | Mini UART on GPIO 14/15: pin 6 GND, pin 8 TX, pin 10 RX; 3.3 V, 115200 baud (U-Boot only) |
 
 Device tree: `broadcom/bcm2711-rpi-4-b.dtb` (mainline kernel).
 
@@ -52,8 +52,12 @@ Imager onto a spare card, boot it once, and then use the NixOS card again.
 
 - SSH as `jeandudey@rpi4.local` (mDNS) or the DHCP address from your router.
   Add a `Host rpi4` entry to `~/.ssh/config` (like the `rockpro64` one) for Colmena.
-- If networking doesn't come up: a 3.3 V USB-serial adapter on the pins above,
-  `picocom -b 115200 /dev/ttyUSB0`.
+- If networking doesn't come up: HDMI and a USB keyboard. Linux has no serial
+  console: GPIO 14/15 are SMI data lines on the CaribouLite HAT, so the kernel's
+  device tree turns the mini UART off and holds both pins as inputs. U-Boot still
+  prints on the UART, so a 3.3 V USB-serial adapter on the pins above
+  (`picocom -b 115200 /dev/ttyUSB0`) shows the boot up to the kernel starting,
+  and lets you type `stop` to get the U-Boot prompt.
 
 ## microSD wear
 
