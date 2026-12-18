@@ -29,7 +29,24 @@ let
     avoid_warnings=1
     disable_overscan=1
     arm_boost=1
+
+    # Don't read a HAT's ID EEPROM (GPIO 0/1) at power-up, so a HAT such as
+    # the CaribouLite can't make the firmware apply its overlay or GPIO setup
+    # to the device tree U-Boot runs with. Software that needs the EEPROM
+    # reads it itself over I2C.
+    force_eeprom_read=0
   '';
+
+  # A configured HAT FPGA (e.g. the CaribouLite's) keeps driving its pins
+  # across a soft reboot, and GPIO 15 (our UART RX) is one of them. Stock
+  # U-Boot stops autoboot on any byte, so only the string "stop" may abort it.
+  uboot = pkgs.ubootRaspberryPi4_64bit.override {
+    extraConfig = ''
+      CONFIG_AUTOBOOT_KEYED=y
+      CONFIG_AUTOBOOT_STOP_STR="stop"
+      CONFIG_AUTOBOOT_PROMPT="Autoboot in %d seconds, type stop to abort\n"
+    '';
+  };
 in
 {
   imports = [
@@ -41,9 +58,9 @@ in
 
   nixpkgs.hostPlatform = "aarch64-linux";
 
-  # The mainline (NixOS default LTS) kernel supports the Pi 4 well and is in
-  # the binary cache, unlike the Raspberry Pi vendor kernel.
-  boot.kernelPackages = lib.mkDefault pkgs.linuxPackages;
+  # Mainline kernel, pinned to the 7.3 series. It supports the Pi 4 well and
+  # is in the binary cache, unlike the Raspberry Pi vendor kernel.
+  boot.kernelPackages = lib.mkDefault pkgs.linuxPackages_7_3;
 
   # U-Boot reads /boot/extlinux/extlinux.conf from the root partition and
   # picks broadcom/bcm2711-rpi-4-b.dtb from the kernel's device trees.
@@ -53,6 +70,10 @@ in
     # Keep a few generations to roll back to without filling /boot.
     configurationLimit = 10;
   };
+  # No boot menu: without it U-Boot boots the default entry without reading
+  # serial input, so noise on GPIO 15 can't leave it waiting at a prompt. Roll
+  # back from the running system, or by editing DEFAULT in extlinux.conf.
+  boot.loader.timeout = 0;
 
   # Serial console on GPIO 14 (TX, pin 8) / GPIO 15 (RX, pin 10), 115200 baud.
   boot.kernelParams = [
@@ -70,10 +91,21 @@ in
     "uas"
   ];
 
+  # Let the BCM2711's hardware watchdog (bcm2835_wdt) reset the board if the
+  # system hangs, or if a reboot hangs, since nobody is there to power-cycle it.
+  systemd.settings.Manager = {
+    RuntimeWatchdogSec = "30s";
+    RebootWatchdogSec = "5min";
+  };
+
   # Wi-Fi/Bluetooth firmware for the on-board CYW43455 and similar blobs.
   hardware.enableRedistributableFirmware = true;
 
   image.baseName = lib.mkForce "nixos-rpi4-${config.system.nixos.label}";
+
+  # `nix build .#nixosConfigurations.rpi4.config.system.build.uboot`, to copy
+  # onto an existing card's FAT partition by hand.
+  system.build.uboot = uboot;
 
   sdImage = {
     # FAT partition the Pi's boot ROM/EEPROM reads: GPU firmware, config.txt,
@@ -82,7 +114,7 @@ in
       fw=${pkgs.raspberrypifw}/share/raspberrypi/boot
       cp $fw/start4.elf $fw/fixup4.dat $fw/bcm2711-rpi-4-b.dtb firmware/
       cp ${pkgs.raspberrypi-armstubs}/armstub8-gic.bin firmware/
-      cp ${pkgs.ubootRaspberryPi4_64bit}/u-boot.bin firmware/u-boot-rpi4.bin
+      cp ${uboot}/u-boot.bin firmware/u-boot-rpi4.bin
       cp ${configTxt} firmware/config.txt
     '';
 

@@ -24,7 +24,13 @@ Device tree: `broadcom/bcm2711-rpi-4-b.dtb` (mainline kernel).
    the GPU firmware reads `config.txt`.
 3. The firmware loads `armstub8-gic.bin` and `u-boot-rpi4.bin` and starts it.
 4. U-Boot reads `/boot/extlinux/extlinux.conf` from the root partition, which
-   lists every NixOS generation (rollbacks are chosen over serial or HDMI+keyboard).
+   lists every NixOS generation, and boots the default one at once.
+
+There's no boot menu, and U-Boot's autoboot only stops when you type `stop` on the
+serial console, so stray bytes on the UART RX pin (say from a HAT that shares
+GPIO 15) can't hold up the boot. To boot an older generation, set `DEFAULT` in
+`/boot/extlinux/extlinux.conf` (e.g. `nixos-42`), or from the U-Boot prompt run
+`sysboot -p mmc 0:2 any ${scriptaddr} /boot/extlinux/extlinux.conf` to get the menu.
 
 Card layout (MBR):
 
@@ -35,7 +41,8 @@ Card layout (MBR):
 
 The FAT partition isn't mounted and isn't touched by deploys. If a nixpkgs update
 ever needs newer firmware or U-Boot, reflash the card or copy the files over by hand
-(`sudo mount /dev/disk/by-label/FIRMWARE /mnt`).
+(`sudo mkdir -p /mnt && sudo mount /dev/disk/by-label/FIRMWARE /mnt`; NixOS has no
+`/mnt` by default).
 
 If the board won't boot from the card at all, the EEPROM may be old or set to a
 different boot order: flash the "Bootloader → SD card boot" image from Raspberry Pi
