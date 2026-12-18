@@ -15,9 +15,12 @@ let
     kernel=u-boot-rpi4.bin
     arm_64bit=1
 
-    # U-Boot needs the UART enabled to work, even if nothing is wired to it.
+    # U-Boot needs the UART enabled to work, even if nothing is wired to it:
+    # with enable_uart=0 it hangs before starting the display (the firmware's
+    # rainbow screen stays up). So the mini UART keeps GPIO 14/15 during
+    # U-Boot, even with the CaribouLite fitted; Linux frees them (see below).
     # On the Pi 4 this also fixes the core clock so the mini UART baud rate
-    # (ttyS0 on GPIO 14/15) stays stable.
+    # stays stable.
     enable_uart=1
 
     # Use the GIC interrupt controller, which the mainline kernel expects.
