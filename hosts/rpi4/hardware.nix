@@ -38,6 +38,14 @@ let
     # to the device tree U-Boot runs with. Software that needs the EEPROM
     # reads it itself over I2C.
     force_eeprom_read=0
+
+    # Hold the CaribouLite's FPGA in reset from power-up (GPIO 26 is its
+    # CRESET_B; CARIBOULITE_FPGA_CRESET in libcariboulite). A held iCE40
+    # floats all its I/O, so a bitstream left running across a warm reboot
+    # or watchdog reset can't fight U-Boot's UART TX on GPIO 14 (SMI data 6).
+    # Linux doesn't claim the pin; libcariboulite releases it and reloads
+    # the FPGA when it starts.
+    gpio=26=op,dl
   '';
 
   # A configured HAT FPGA (e.g. the CaribouLite's) keeps driving its pins
